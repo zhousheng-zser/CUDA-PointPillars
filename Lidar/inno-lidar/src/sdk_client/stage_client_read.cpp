@@ -672,7 +672,7 @@ int UdpInput::bind_udp_port_(uint16_t port) {
   InnoUdpOpt opt = {SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const void *>(&tv), static_cast<socklen_t>(sizeof(tv)),
                     "SO_RCVTIMEO"};
   opts.emplace_back(opt);
-  int n = 1024 * 1024;
+  int n = 4 * 1024 * 1024;
   opt = {SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const void *>(&n), static_cast<socklen_t>(sizeof(n)), "SO_RCVBUF"};
   opts.emplace_back(opt);
   return InnoUdpHelper::bind(port, opts);
