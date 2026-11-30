@@ -36,7 +36,7 @@ cd OpenPCDet && git checkout 846cf3e && python3 setup.py develop
 将 [预训练权重（PTM）](https://drive.google.com/file/d/1wMxWTpU1qUoY3DsCH31WJmvJxcjFXKlm/view) 下载至 `ckpts/`，再执行：
 
 ```shell
-python tool/export_onnx.py --ckpt ckpts/checkpoint_epoch_80.pth --out_dir model
+python tool/export_onnx.py --ckpt ckpts/checkpoint_epoch_80.pth --out_dir model --cfg_file cfgs/kitti_models/pointpillar_only_car.yaml  --data_path data
 ```
 
 在 KITTI 上评估可执行：
