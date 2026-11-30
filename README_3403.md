@@ -35,10 +35,10 @@
 
 ### 雷达 SDK（inno-lidar）依赖
 
-`receiver-inno` 依赖 inno-lidar 客户库与 libhv。这些库若为较新工具链（glibc 2.34）预编译，与 mix210 工具链（glibc 2.29）不兼容，需用 mix210 工具链重编：
+`receiver-inno` 依赖 inno-lidar 客户库、`libinno_sdk_wrapper.so` 包装库与 libhv。这些库若为较新工具链（glibc 2.34）预编译，与 mix210 工具链（glibc 2.29）不兼容，需用 mix210 工具链重编：
 
 ```shell
-# 交叉编译 inno-lidar 客户库（动态 .so.3）
+# 交叉编译 inno-lidar 客户库（动态 .so.3）与 inno_sdk_wrapper 包装库
 cd Lidar/inno-lidar/build_script && ./build_3403.sh
 ```
 
@@ -56,7 +56,7 @@ sudo docker exec PointPillars bash -c 'cd /home/zser/CUDA-PointPillars && \
   cmake --build build_3403 -j$(nproc)'
 ```
 
-产物为 `build_3403/receiver-inno`（AArch64 ELF，无 CUDA/TensorRT 依赖）。3403 构建只编译 `receiver-inno`，不会编译 `receiver-hsai`、`pointpillar_core` 等本机专属目标，也跳过 Install 段。
+产物为 `build_3403/` 下的 `receiver-inno`、`receiver-hsai`、`pointpillar`（AArch64 ELF，无 CUDA/TensorRT 依赖）。3403 构建只跳过 `pointpillar_core` / `pointpillar_core_inno` 这两个 NVIDIA 专属动态库。
 
 > `-DBUILD_3403=ON` 可省略；显式传入效果相同，用于强制指定。
 
