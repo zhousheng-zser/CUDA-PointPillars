@@ -69,6 +69,13 @@ void RangeConfigSingleton::initializeConfig(RangeConfig& config, const std::stri
                     config.lidar_model = "../model/pointpillar.plan";
                 }
                 
+                // 读取 lidar_model_3403（3403 专用：[pfn.om, dense.om]）
+                if (j.contains("lidar_model_3403")) {
+                    config.lidar_model_3403 = j["lidar_model_3403"].get<std::vector<std::string>>();
+                } else {
+                    config.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
+                }
+                
                 // 读取 Lidar SDK 配置
                 if (j.contains("lidar")) {
                     auto& lidar = j["lidar"];
@@ -242,6 +249,7 @@ void RangeConfigSingleton::initializeConfig(RangeConfig& config, const std::stri
     } else {
         // 如果没有指定 JSON 文件路径，使用默认值
         config.lidar_model = "../model/pointpillar.plan";
+        config.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
         config.lidar_roll = 1.6f * 3.141592653589793 / 180;
         config.lidar_pitch = 10.8 * 3.141592653589793 / 180;
         config.lidar_yaw = 101.4 * 3.141592653589793 / 180;

@@ -1,4 +1,6 @@
- #include <cuda_runtime.h>
+ #ifndef USE_HISI_3403
+#include <cuda_runtime.h>
+#endif
 
 #include <math.h>
 #include <cmath>
@@ -44,9 +46,14 @@ bool running = true;
 
 thread_pool* pool = nullptr;
 std::unordered_map<std::thread::id, std::shared_ptr<pointpillar::lidar::Core> > thread_algo_ptr;
+#ifdef USE_HISI_3403
+void* stream = nullptr;
+#else
 cudaStream_t stream;
+#endif
 tracking::MultiObjectTracker* mot = nullptr;
 
+#ifndef USE_HISI_3403
 void GetDeviceInfo(void)
 {
   cudaDeviceProp prop;
@@ -69,6 +76,7 @@ void GetDeviceInfo(void)
   }
   printf("\n");
 }
+#endif
 
 void start_lidar()
 {
@@ -104,6 +112,7 @@ std::shared_ptr<pointpillar::lidar::Core> create_core()
     pointpillar::lidar::CoreParameter param;
     param.voxelization = vp;
     param.lidar_model = get_config().lidar_model;
+    param.lidar_model_3403 = get_config().lidar_model_3403;
     param.lidar_post = pp;
     auto core =  pointpillar::lidar::create_core(param);
     if (core == nullptr) {
@@ -595,8 +604,10 @@ int main(int argc, char** argv) {
         tracking::SpeedStrategy::CLOSEST_3_TO_SPEED_LINE);
     
     pool = new thread_pool(1);
+    #ifndef USE_HISI_3403
     cudaStreamCreate(&stream);
     GetDeviceInfo();
+#endif
     //启动雷达
     start_lidar();
     //抓雷达数据线程
@@ -631,7 +642,9 @@ int main(int argc, char** argv) {
     HesaiSDK::UninitHesaiSDK();
     
     // Cleanup CUDA stream
+#ifndef USE_HISI_3403
     cudaStreamDestroy(stream);
+#endif
     
     // Cleanup thread pool
     delete pool;

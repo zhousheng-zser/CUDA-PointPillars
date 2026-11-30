@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.8.11)
-set(CMAKE_C_COMPILER "/usr/local/gcc-12.2.0/bin/gcc")
-set(CMAKE_CXX_COMPILER "/usr/local/gcc-12.2.0/bin/g++")
+
+# 交叉编译时由构建脚本通过 -DHISI_CROSS=ON 传入，跳过 pybind11/python/测试/示例 等 host 专属目标
+option(HISI_CROSS "Build for HiSilicon 3403 (cross compile)" OFF)
+
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 14)
 PROJECT(Template)
@@ -56,6 +58,7 @@ endif()
 
 #set(Python_ROOT_DIR "/usr/bin/python3.8") 
 #find_package(Python 3.8 REQUIRED COMPONENTS Development)
+if(NOT HISI_CROSS)
 set(pybind11_DIR "/usr/local/lib/python3.8/dist-packages/pybind11/share/cmake/pybind11")
 find_package(pybind11 REQUIRED)
 
@@ -67,6 +70,7 @@ target_link_libraries(hsai_sdk_wrapper_python PRIVATE hesai_sdk_lib
 target_include_directories(hsai_sdk_wrapper_python PRIVATE   
     /usr/include/python3.8
 )
+endif()
 
 # C++ wrapper library (shared)
 add_library(hesai_sdk_wrapper SHARED
@@ -81,6 +85,7 @@ target_include_directories(hesai_sdk_wrapper PUBLIC
     ./
 ) 
 
+if(NOT HISI_CROSS)
 if(DISENABLE_TEST_CC)
 
 else()
@@ -106,3 +111,4 @@ add_executable(example_usage
     sdk/example_usage.cpp
 )
 target_link_libraries(example_usage PRIVATE hesai_sdk_wrapper)
+endif()

@@ -1,5 +1,7 @@
 # 基于 TensorRT 的 PointPillars 推理
 
+> 面向海思 3403（SVP-NPU）交叉编译的版本见 [README_3403.md](./README_3403.md)。
+
 本仓库提供基于 TensorRT 的 [PointPillars](https://arxiv.org/abs/1812.05784) 推理源码与模型。
 
 推理流程概览：

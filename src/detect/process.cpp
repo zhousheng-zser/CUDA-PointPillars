@@ -371,6 +371,11 @@ void calib_3d_box(const std::vector<float> &points_filtered,
         }
         // 只对前30%进行DBSCAN
         if (!points_upper.empty()) {
+#ifdef USE_HISI_3403
+            // 3403：无 CUDA，始终使用 CPU 版本
+            dbscan_filter(points_upper, box_points_upper, cfg_dbscan.dbscan_eps_xy, cfg_dbscan.dbscan_eps_z,
+                cfg_dbscan.dbscan_max_cluster_ratio, cfg_dbscan.dbscan_z_threshold);
+#else
             int num_points_upper = points_upper.size();
             const int cuda_threshold = 500;  // 点数 >= 500 时使用 CUDA 版本
             
@@ -383,6 +388,7 @@ void calib_3d_box(const std::vector<float> &points_filtered,
                 dbscan_filter(points_upper, box_points_upper, cfg_dbscan.dbscan_eps_xy, cfg_dbscan.dbscan_eps_z,
                     cfg_dbscan.dbscan_max_cluster_ratio, cfg_dbscan.dbscan_z_threshold);
             }
+#endif
         }
         
         // 合并结果：下半部分（全部保留）+ 上半部分（DBSCAN过滤后）

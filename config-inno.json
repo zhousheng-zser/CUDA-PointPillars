@@ -8,6 +8,7 @@
   "ry": 0.0,
   "lane_count": 4,
   "lidar_model": "../model/pointpillar.plan",
+  "lidar_model_3403": ["../model/pfn.om", "../model/dense.om"],
   "lidar": {
     "roll": -0.2,
     "pitch": -100.3,

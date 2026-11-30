@@ -34,7 +34,8 @@ namespace lidar {
 
 struct CoreParameter {
     VoxelizationParameter voxelization;
-    std::string lidar_model;
+    std::string lidar_model;                  // NVIDIA 专用：pointpillar.plan
+    std::vector<std::string> lidar_model_3403;  // 3403 专用：[pfn.om, dense.om]（NVIDIA 下为空）
     PostProcessParameter lidar_post;
 };
 

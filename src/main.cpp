@@ -15,7 +15,9 @@
  * limitations under the License.
  */
 
+#ifndef USE_HISI_3403
 #include <cuda_runtime.h>
+#endif
 
 #include <string.h>
 #include <math.h>
@@ -29,6 +31,7 @@
 #include "pointpillar.hpp"
 #include "common/check.hpp"
 
+#ifndef USE_HISI_3403
 void GetDeviceInfo(void)
 {
   cudaDeviceProp prop;
@@ -51,6 +54,7 @@ void GetDeviceInfo(void)
   }
   printf("\n");
 }
+#endif
 
 bool hasEnding(std::string const &fullString, std::string const &ending)
 {
@@ -280,7 +284,11 @@ std::shared_ptr<pointpillar::lidar::Core> create_core() {
 
     pointpillar::lidar::CoreParameter param;
     param.voxelization = vp;
+    #ifdef USE_HISI_3403
+    param.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
+#else
     param.lidar_model = "../model/pointpillar.plan";
+#endif
     param.lidar_post = pp;
     return pointpillar::lidar::create_core(param);
 }
@@ -325,7 +333,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    #ifndef USE_HISI_3403
     GetDeviceInfo();
+#endif
 
     std::vector<std::string> files;
     getFolderFile(in_dir, files);
@@ -337,8 +347,12 @@ int main(int argc, char** argv) {
         return -1;
     }
 
+    #ifdef USE_HISI_3403
+    void* stream = nullptr;
+#else
     cudaStream_t stream;
     cudaStreamCreate(&stream);
+#endif
   
     core->print();
     core->set_timer(timer);
@@ -395,6 +409,8 @@ int main(int argc, char** argv) {
         std::cout << ">>>>>>>>>>>" << std::endl;
     }
 
+    #ifndef USE_HISI_3403
     checkRuntime(cudaStreamDestroy(stream));
+#endif
     return 0;
 }
