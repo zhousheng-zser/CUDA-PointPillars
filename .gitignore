@@ -11,6 +11,7 @@ workspace
 cumm-0.4.8
 spconv-2.3.6
 Lidar/inno-lidar/build_3403
+build_3403
 Lidar/inno-lidar/build_unix
 Lidar/inno-lidar/lib/*
 Lidar/HesaiLidar_SDK_2.0/build*
