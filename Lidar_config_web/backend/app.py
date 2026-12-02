@@ -35,14 +35,26 @@ class _NoStoreStaticMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(_NoStoreStaticMiddleware)
 
+# 初始配置缺失时不让服务崩溃，只记录提示并在页面上展示
+SEED_ERROR: str | None = None
+
 
 @app.on_event("startup")
 def _startup() -> None:
+    global SEED_ERROR
     ensure_password_file(PASSWORD_FILE)
     (ROOT / "data" / "frames").mkdir(parents=True, exist_ok=True)
     (ROOT / "data" / "drafts").mkdir(parents=True, exist_ok=True)
     (ROOT / "data" / "backups").mkdir(parents=True, exist_ok=True)
-    config_io.ensure_draft_inno()
+    try:
+        config_io.ensure_draft_inno()
+        SEED_ERROR = None
+    except FileNotFoundError:
+        SEED_ERROR = (
+            f"未找到初始配置：线上配置 {config_io.DEPLOY_INNO} 与草稿 "
+            f"{config_io.DRAFT_INNO} 都不存在。页面仍可使用——手工填写后点「保存草稿」"
+            "即可创建草稿；或把 config-inno.json 拷到线上配置目录后刷新页面。"
+        )
 
 
 class SourceBody(BaseModel):
@@ -74,9 +86,23 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/config/inno/status")
+def inno_status() -> dict[str, Any]:
+    """报告初始配置是否就绪，供页面提示（缺失时不阻断服务）。"""
+    return {
+        "ready": SEED_ERROR is None,
+        "message": SEED_ERROR or "",
+        "deploy_path": str(config_io.DEPLOY_INNO),
+        "draft_path": str(config_io.DRAFT_INNO),
+    }
+
+
 @app.get("/api/config/inno")
 def get_inno() -> dict[str, Any]:
-    return config_io.get_draft_inno()
+    try:
+        return config_io.get_draft_inno()
+    except FileNotFoundError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @app.get("/api/config/inno/local")
@@ -97,7 +123,11 @@ def get_inno_local() -> JSONResponse:
 
 @app.put("/api/config/inno")
 def put_inno(body: ConfigBody) -> dict[str, Any]:
-    return config_io.save_draft_inno(body.config)
+    global SEED_ERROR
+    data = config_io.save_draft_inno(body.config)
+    # 手工保存草稿后，初始配置缺失的提示不再成立
+    SEED_ERROR = None
+    return data
 
 
 @app.get("/api/config/hsai")

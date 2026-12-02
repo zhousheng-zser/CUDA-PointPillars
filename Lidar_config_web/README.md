@@ -14,6 +14,20 @@ python3 -m venv .venv
 
 浏览器打开：`http://<host>:8787/`
 
+## 发布
+
+把代码同步到板端、注册并重启 systemd 服务：
+
+```bash
+cd /home/md/zser/CUDA-PointPillars/Lidar_config_web
+bash scripts/deploy_remote.sh --platform 3403
+```
+
+- `--platform 3403`：发布到 `/opt/Lidar_config_web`，配置下发目录 `/opt/point_cloud_detect/config`
+- `--platform nvidia`：发布到 `/home/nvidia/zser/Lidar_config_web`
+- 运行时会依次提示跳板机、目标机的 SSH 密码；不带 `--platform` 时使用 `deploy.json` 里的 `platform`
+- 发布完成后访问 `http://<板端IP>:8787/`
+
 ## 功能
 
 - 数据源：在线 Inno（UDP 8010）或本地 `.inno_pc`

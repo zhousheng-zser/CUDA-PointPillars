@@ -51,6 +51,14 @@
     $("#footerMeta").textContent = msg || "就绪";
   }
 
+  function showSeedNotice(msg) {
+    const el = $("#seedNotice");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.hidden = !msg;
+    if (msg) setStatus(msg, "err");
+  }
+
   function updateStandardStatus() {
     const el = $("#standardStatus");
     const banner = $("#configBannerText");
@@ -1004,9 +1012,16 @@
 
   async function loadInitial() {
     bindLineFields();
-    // 进入配置页默认载入现网本地配置（非网页草稿）
-    const cfg = await api("/api/config/inno/local");
-    state.config = stripMeta(cfg);
+    // 初始配置（线上配置 / 草稿）缺失时只提示，不阻断页面
+    const seed = await api("/api/config/inno/status");
+    if (seed && seed.ready === false) {
+      state.config = {};
+      showSeedNotice(seed.message);
+    } else {
+      // 进入配置页默认载入现网本地配置（非网页草稿）
+      const cfg = await api("/api/config/inno/local");
+      state.config = stripMeta(cfg);
+    }
     fillFormFromConfig();
 
     const src = await api("/api/source");
@@ -1173,6 +1188,7 @@
           method: "PUT",
           body: JSON.stringify({ config: state.config }),
         });
+        showSeedNotice("");
         setStatus("草稿已保存", "ok");
       } catch (e) {
         setStatus(String(e.message || e), "err");
