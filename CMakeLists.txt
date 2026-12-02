@@ -48,6 +48,7 @@ set(CMAKE_CXX_FLAGS_DEBUG   "-std=c++17 -O0 -g")
 if(BUILD_3403)
     # ---- 3403：不编译任何 CUDA/TensorRT，构建 receiver-inno / receiver-hsai / pointpillar（NPU 推理）----
     add_definitions(-DUSE_HISI_3403)
+    add_definitions(-DPOINTPILLAR_DEFAULT_MODEL="../model/pointpillar_hi3403_ss928v100.om")
     set(HISI_SDK "/opt/hisilicon/SS928V100_SDK_V2.0.2.2/smp/a55_linux/mpp/out")
     include_directories(
         ${HISI_SDK}/include/svp_npu
@@ -67,9 +68,12 @@ if(BUILD_3403)
         src/detect/http_server.cpp
     )
 
+    set(PP3403_CORE src/pointpillar/pp3403_core.cpp)
+
     add_executable(receiver-inno
         src/receiver-inno.cpp
         src/pointpillar/pointpillar_3403.cpp
+        ${PP3403_CORE}
         ${DETECT_FILES_3403}
     )
     target_include_directories(receiver-inno
@@ -100,6 +104,7 @@ if(BUILD_3403)
     add_executable(receiver-hsai
         src/receiver-hsai.cpp
         src/pointpillar/pointpillar_3403.cpp
+        ${PP3403_CORE}
         ${DETECT_FILES_3403}
     )
     target_include_directories(receiver-hsai
@@ -127,6 +132,7 @@ if(BUILD_3403)
     add_executable(pointpillar
         src/main.cpp
         src/pointpillar/pointpillar_3403.cpp
+        ${PP3403_CORE}
     )
     target_link_libraries(pointpillar
         svp_acl
@@ -136,6 +142,7 @@ if(BUILD_3403)
     )
 else()
     # ---- NVIDIA CUDA + TensorRT 原有构建 ----
+    add_definitions(-DPOINTPILLAR_DEFAULT_MODEL="../model/pointpillar.plan")
     find_package(CUDA REQUIRED)
 
     set(CUDA_NVCC_FLAGS_RELEASE "-Werror=all-warnings -Xcompiler -std=c++17,-Wextra,-Wall,-Wno-deprecated-declarations,-O3")
@@ -360,25 +367,24 @@ install(FILES
     DESTINATION config
 )
 
-# Install model file
-install(FILES
-    ${CMAKE_CURRENT_SOURCE_DIR}/model/pointpillar.plan
-    DESTINATION model
-    OPTIONAL
-)
-
-# Install web_show directory
-install(DIRECTORY
-    ${CMAKE_CURRENT_SOURCE_DIR}/web_show/
-    DESTINATION web_show
-    FILES_MATCHING
-    PATTERN "*"
-)
+# Install model file (按平台安装)
+if(BUILD_3403)
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/model/pointpillar_hi3403_ss928v100.om
+        DESTINATION model
+        OPTIONAL
+    )
+else()
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/model/pointpillar.plan
+        DESTINATION model
+        OPTIONAL
+    )
+endif()
 
 # Create installation directory if it doesn't exist
 install(CODE "file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/bin\")")
 install(CODE "file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/lib\")")
 install(CODE "file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/config\")")
 install(CODE "file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/model\")")
-install(CODE "file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/web_show\")")
 #######################################################################

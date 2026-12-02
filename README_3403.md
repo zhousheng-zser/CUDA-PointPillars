@@ -6,11 +6,9 @@
 
 推理流程概览（3403 版）：
 
-- CPU 将点云体素化为 10 通道特征
-- NPU 运行 `pfn.om`（VFE，PFN/Pillar 特征网络）
-- CPU 做 scatter（特征散射回 BEV 栅格）
-- NPU 运行 `dense.om`（backbone + 检测头）
-- CPU 做 anchor 解码与旋转 NMS（非极大值抑制）
+- CPU 将点云体素化为 10 通道特征，写入 `voxels` / `voxel_idxs` / `voxel_num` 三个输入
+- NPU 运行单个 `pointpillar_hi3403_ss928v100.om`（VFE + scatter + backbone + 检测头）
+- CPU 做 anchor 解码、方向修正与旋转 NMS（非极大值抑制）
 
 ## 环境准备
 
@@ -26,12 +24,24 @@
 
 ### 模型
 
-在 `model/` 目录下准备两个 `.om` 模型：
+在 `model/` 目录下准备单个模型 `pointpillar_hi3403_ss928v100.om`，其输入输出固定为：
 
-- `model/pfn.om`：VFE 特征提取网络（输入 `10×1024×32×float`，输出 `64×1024`）
-- `model/dense.om`：backbone + 检测头（输入 `64×432×496`，输出 cls/reg/dir 三路）
+| 方向 | 名称 | shape | 类型 |
+|---|---|---|---|
+| 输入 | `voxels` | `[10000, 32, 10]` | FP32 |
+| 输入 | `voxel_idxs` | `[10000, 4]` | FP32（数值为整数语义：`batch=0, z, y, x`） |
+| 输入 | `voxel_num` | `[1]` | FP32 |
+| 输出 | `cls_preds` | `[1, 248, 216, 2]` | FP32 |
+| 输出 | `box_preds` | `[1, 248, 216, 14]` | FP32 |
+| 输出 | `dir_cls_preds` | `[1, 248, 216, 4]` | FP32 |
 
-模型路径在 [config-inno.json](./config-inno.json) 中由 `lidar_model_3403` 数组指定，顺序为 `["pfn.om", "dense.om"]`。
+注意：
+
+- 模型输入/输出必须**按 `svp_acl_mdl_get_*_default_stride()` 逐行读写**，不能把连续数组整块拷贝。
+- `voxel_idxs` / `voxel_num` 是 FP32 接口，但写入的值保持整数语义。
+- 输出为 NHWC 布局，`row = y*216 + x`，每格 2 个 anchor，仅检测 Car 一类。
+
+模型路径由 `config/config-inno.json` 中的 `lidar_model` 指定（3403 部署时写为 `../model/pointpillar_hi3403_ss928v100.om`）。
 
 ### 雷达 SDK（inno-lidar）依赖
 
@@ -71,8 +81,7 @@ point_cloud_detect/
 ├── config/
 │   └── config-inno.json
 └── model/
-    ├── pfn.om
-    └── dense.om
+    └── pointpillar_hi3403_ss928v100.om
 ```
 
 运行时需把雷达/依赖库目录加入 `LD_LIBRARY_PATH`（`inno_sdk_wrapper.so` 动态依赖客户库 `.so.3`），例如：
@@ -82,9 +91,21 @@ export LD_LIBRARY_PATH=/path/to/Lidar/inno-lidar/lib:$LD_LIBRARY_PATH
 ./bin/receiver-inno
 ```
 
+说明：
+
+- 点云为 little-endian FP32，每点连续存储 `x, y, z, intensity`。
+- 预处理参数与训练一致：范围 `[0,-39.68,-3,69.12,39.68,1]`、体素 `[0.16,0.16,4]`、最大柱数 10000、每柱最多 32 点、10 维特征（`x/y/z/i`、相对柱内均值、相对体素中心）。
+- 后处理：sigmoid 分数阈值默认 0.1、旋转 BEV NMS 阈值 0.01、NMS 前最多 4096 个候选、最多 500 个 Car 框。
+- 可通过环境变量 `POINTPILLAR_DEVICE` 指定 NPU 设备号，默认 0。
+
 ## 实现
 
-3403 端的推理实现位于 [src/pointpillar/pointpillar_3403.cpp](./src/pointpillar/pointpillar_3403.cpp)，通过 `create_core` 暴露统一的 `Core` 接口，调用方（`receiver-inno.cpp`）无需感知底层差异。
+3403 端推理分为两部分：
+
+- [src/pointpillar/pointpillar_3403.cpp](./src/pointpillar/pointpillar_3403.cpp)：SVP-ACL 模型加载/执行，并适配统一的 `Core` 接口；
+- [src/pointpillar/pp3403_core.cpp](./src/pointpillar/pp3403_core.cpp)：体素化、10 维特征填充、按 stride 写输入、anchor 解码与旋转 NMS（不依赖 HiSilicon SDK）。
+
+调用方（`receiver-inno.cpp` / `receiver-hsai.cpp` / `main.cpp`）只通过 `create_core` 使用统一接口，与 NVIDIA 版共用同一套参数（`param.lidar_model`）。
 
 ## 参考资料
 

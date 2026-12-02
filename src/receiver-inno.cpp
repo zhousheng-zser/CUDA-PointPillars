@@ -112,7 +112,6 @@ std::shared_ptr<pointpillar::lidar::Core> create_core()
     pointpillar::lidar::CoreParameter param;
     param.voxelization = vp;
     param.lidar_model = get_config().lidar_model;
-    param.lidar_model_3403 = get_config().lidar_model_3403;
     param.lidar_post = pp;
     auto core =  pointpillar::lidar::create_core(param);
     if (core == nullptr) {

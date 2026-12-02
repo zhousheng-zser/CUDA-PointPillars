@@ -31,6 +31,10 @@
 #include "pointpillar.hpp"
 #include "common/check.hpp"
 
+#ifndef POINTPILLAR_DEFAULT_MODEL
+#define POINTPILLAR_DEFAULT_MODEL "../model/pointpillar.plan"
+#endif
+
 #ifndef USE_HISI_3403
 void GetDeviceInfo(void)
 {
@@ -284,11 +288,7 @@ std::shared_ptr<pointpillar::lidar::Core> create_core() {
 
     pointpillar::lidar::CoreParameter param;
     param.voxelization = vp;
-    #ifdef USE_HISI_3403
-    param.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
-#else
-    param.lidar_model = "../model/pointpillar.plan";
-#endif
+    param.lidar_model = POINTPILLAR_DEFAULT_MODEL;
     param.lidar_post = pp;
     return pointpillar::lidar::create_core(param);
 }

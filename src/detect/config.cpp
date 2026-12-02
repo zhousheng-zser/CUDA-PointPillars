@@ -3,6 +3,10 @@
 #include <fstream>
 #include <iostream>
 
+#ifndef POINTPILLAR_DEFAULT_MODEL
+#define POINTPILLAR_DEFAULT_MODEL "../model/pointpillar.plan"
+#endif
+
 //-------------------------------------------
 // 静态成员变量
 //-------------------------------------------
@@ -62,18 +66,11 @@ void RangeConfigSingleton::initializeConfig(RangeConfig& config, const std::stri
                 if (j.contains("ry")) ry = j["ry"];
                 if (j.contains("lane_count")) lane_count = j["lane_count"];
                 
-                // 读取 lidar_model
+                // 读取 lidar_model（平台对应的模型路径）
                 if (j.contains("lidar_model")) {
                     config.lidar_model = j["lidar_model"];
                 } else {
-                    config.lidar_model = "../model/pointpillar.plan";
-                }
-                
-                // 读取 lidar_model_3403（3403 专用：[pfn.om, dense.om]）
-                if (j.contains("lidar_model_3403")) {
-                    config.lidar_model_3403 = j["lidar_model_3403"].get<std::vector<std::string>>();
-                } else {
-                    config.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
+                    config.lidar_model = POINTPILLAR_DEFAULT_MODEL;
                 }
                 
                 // 读取 Lidar SDK 配置
@@ -248,8 +245,7 @@ void RangeConfigSingleton::initializeConfig(RangeConfig& config, const std::stri
         }
     } else {
         // 如果没有指定 JSON 文件路径，使用默认值
-        config.lidar_model = "../model/pointpillar.plan";
-        config.lidar_model_3403 = {"../model/pfn.om", "../model/dense.om"};
+        config.lidar_model = POINTPILLAR_DEFAULT_MODEL;
         config.lidar_roll = 1.6f * 3.141592653589793 / 180;
         config.lidar_pitch = 10.8 * 3.141592653589793 / 180;
         config.lidar_yaw = 101.4 * 3.141592653589793 / 180;

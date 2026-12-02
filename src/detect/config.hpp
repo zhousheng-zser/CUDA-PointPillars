@@ -24,7 +24,6 @@ struct RangeConfig {
     int lane_count = 0;
     
     std::string lidar_model;
-    std::vector<std::string> lidar_model_3403;   // 3403 专用：[pfn.om, dense.om]
     
     // Lidar SDK configuration
     float lidar_roll = 0;      // 翻滚
