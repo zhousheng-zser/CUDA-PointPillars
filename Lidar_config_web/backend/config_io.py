@@ -2,21 +2,42 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DRAFT_INNO = ROOT / "data" / "drafts" / "config-inno.json"
-DEPLOY_DIR = Path("/home/nvidia/zser/point_cloud_detect/config")
-DEPLOY_INNO = DEPLOY_DIR / "config-inno.json"
-SOURCE_INNO = Path("/home/nvidia/zser/CUDA-PointPillars/config-inno.json")
 BACKUP_DIR = ROOT / "data" / "backups"
+DEPLOY_JSON = ROOT / "deploy.json"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _load_profile() -> tuple[str, dict[str, Any]]:
+    """平台与路径来自项目根的 deploy.json（发布脚本发布前会写入当前平台）。"""
+    cfg: dict[str, Any] = {}
+    if DEPLOY_JSON.is_file():
+        try:
+            cfg = _load_json(DEPLOY_JSON)
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+    platform = os.environ.get("LIDAR_PLATFORM") or cfg.get("platform") or "nvidia"
+    profiles = cfg.get("platforms") or {}
+    return platform, profiles.get(platform) or profiles.get("nvidia") or {}
+
+
+PLATFORM, _PROFILE = _load_profile()
+DEPLOY_DIR = Path(
+    _PROFILE.get("config_dir") or "/home/nvidia/zser/point_cloud_detect/config"
+)
+DEPLOY_INNO = DEPLOY_DIR / "config-inno.json"
+_SOURCE = _PROFILE.get("source_inno") or ""
+SOURCE_INNO: Path | None = Path(_SOURCE) if _SOURCE else None
 
 
 def _dump_json(path: Path, data: dict[str, Any]) -> None:
@@ -44,7 +65,7 @@ def _deep_merge_missing(base: dict[str, Any], overlay: dict[str, Any]) -> bool:
 def ensure_draft_inno() -> dict[str, Any]:
     if not DRAFT_INNO.is_file():
         for candidate in (DEPLOY_INNO, SOURCE_INNO):
-            if candidate.is_file():
+            if candidate and candidate.is_file():
                 DRAFT_INNO.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(candidate, DRAFT_INNO)
                 return _load_json(DRAFT_INNO)

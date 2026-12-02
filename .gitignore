@@ -19,6 +19,7 @@ Lidar/HesaiLidar_SDK_2.0/build*
 
 # Lidar_config_web
 Lidar_config_web/.venv/
+Lidar_config_web/wheels/
 Lidar_config_web/__pycache__/
 Lidar_config_web/**/*.pyc
 Lidar_config_web/data/frames/*

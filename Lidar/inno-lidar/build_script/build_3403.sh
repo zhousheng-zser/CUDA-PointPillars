@@ -10,6 +10,9 @@
 # ============================================================================
 
 # --- 1. 海思3403交叉编译器路径 (PointPillars 容器内实际位置) ---
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+INNO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
 HISI_TOOLCHAIN_ROOT="/opt/linux/x86-arm/aarch64-mix210-linux"
 HISI_BIN="${HISI_TOOLCHAIN_ROOT}/bin"
 HISI_TARGET_USR="${HISI_TOOLCHAIN_ROOT}/target/usr"
@@ -116,4 +119,35 @@ if [[ -f lib/libinnolidarsdkclient.a || -f lib/libinnolidarsdkclient.so ]]; then
     echo "====== build inno_clientsdk success ^_^"
 else
     echo "====== build inno_clientsdk failed!!!"
+fi
+
+# --- 5. 部署 get_pcd 到 Lidar_config_web/tools/get_pcd（交叉编译，替代 make install）---
+if [[ ${USE_CROSS} -eq 1 ]]; then
+    LCW_GET_PCD="$(cd "${INNO_ROOT}/../.." && pwd)/Lidar_config_web/tools/get_pcd"
+    GET_PCD_BIN="${INNO_ROOT}/build_3403/apps/tools/get_pcd/get_pcd"
+    if [[ -x "${GET_PCD_BIN}" ]]; then
+        mkdir -p "${LCW_GET_PCD}/lib"
+        cp -f "${GET_PCD_BIN}" "${LCW_GET_PCD}/get_pcd"
+        # 客户库（动态 .so.3）
+        for name in libinnolidarsdkclient libinnolidarsdkcommon libinnolidarutils; do
+            real="$(ls "${INNO_ROOT}/lib/${name}.so."* 2>/dev/null | grep -v '\.so\.3$' | head -n1)"
+            if [[ -n "${real}" && -f "${real}" ]]; then
+                cp -f "${real}" "${LCW_GET_PCD}/lib/"
+                ln -sf "$(basename "${real}")" "${LCW_GET_PCD}/lib/${name}.so.3"
+            fi
+        done
+        # C++ 运行库（板子上可能没有）
+        TC_LIB="/opt/linux/x86-arm/aarch64-mix210-linux/aarch64-linux-gnu/lib64"
+        if [[ -f "${TC_LIB}/libstdc++.so.6.0.24" ]]; then
+            cp -f "${TC_LIB}/libstdc++.so.6.0.24" "${LCW_GET_PCD}/lib/"
+            ln -sf libstdc++.so.6.0.24 "${LCW_GET_PCD}/lib/libstdc++.so.6"
+        fi
+        [[ -f "${TC_LIB}/libgcc_s.so.1" ]] && cp -f "${TC_LIB}/libgcc_s.so.1" "${LCW_GET_PCD}/lib/"
+        # 样例点云
+        [[ -f "${INNO_ROOT}/apps/tools/get_pcd/2.inno_pc" ]] && \
+            cp -f "${INNO_ROOT}/apps/tools/get_pcd/2.inno_pc" "${LCW_GET_PCD}/2.inno_pc"
+        echo "====== get_pcd 已部署到 ${LCW_GET_PCD}"
+    else
+        echo "====== ⚠ 未找到 get_pcd 产物: ${GET_PCD_BIN}"
+    fi
 fi

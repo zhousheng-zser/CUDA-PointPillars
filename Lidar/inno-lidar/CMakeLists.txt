@@ -13,4 +13,9 @@ if(NOT MAKE_SHARED OR HISI_CROSS)
     if(NOT HISI_CROSS AND EXISTS "${CMAKE_SOURCE_DIR}/apps/tools/get_pcd/")
         add_subdirectory(apps/tools/get_pcd)
     endif()
+
+    # 3403 交叉编译也要产出 get_pcd（供 Lidar_config_web 抽帧用）
+    if(HISI_CROSS AND EXISTS "${CMAKE_SOURCE_DIR}/apps/tools/get_pcd/")
+        add_subdirectory(apps/tools/get_pcd)
+    endif()
 endif()

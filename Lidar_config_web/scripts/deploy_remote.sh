@@ -1,147 +1,105 @@
 #!/usr/bin/env bash
-# 将 Lidar_config_web 发布到远端（离线生产包，不含本机开发态 CDN 依赖）
+# Lidar_config_web 发布脚本（nvidia / 3403 通用）
 #
 # 用法：
-#   bash scripts/deploy_remote.sh
-#   （可用环境变量覆盖：REMOTE_PASS / REMOTE_HOST / REMOTE_PORT / JUMP_* 等）
-#
-# 发布路径（双跳 SSH，密码认证）：
-#   本机 --ssh:7722--> root@192.168.1.10 --ssh:22--> root@10.168.1.63
+#   bash scripts/deploy_remote.sh                  # 使用 deploy.json 里的当前平台
+#   bash scripts/deploy_remote.sh --platform 3403  # 发布到海思 3403 板
+#   bash scripts/deploy_remote.sh --platform nvidia
 #
 # 说明：
-#   - 两跳密码通过 SSH_ASKPASS 自动提供（默认密码见 REMOTE_PASS），无需 sshpass
-#   - 发布前打 release：去掉 Google Fonts，three.js 落到本地 static（避免 CDN 慢）
-#   - 同步本机已修复好的 .venv，远端不再 python3 -m venv / 不装 python3-venv
-#   - 同步 tools/get_pcd（二进制 + lib + 样例 2.inno_pc），不依赖 CUDA-PointPillars/Docker
-#   - 不同步 data/frames、data/backups；保留远端 deploy_password.bin
-#   - 若远端没有 systemctl 单元，则创建并 enable 开机自启
+#   - 平台、发布目录、配置下发目录统一记录在项目根 deploy.json；
+#     脚本发布前会把当前平台写回 deploy.json，后端启动时据此决定下发路径
+#   - 脚本内不含任何密码：运行时跳板机、目标机各提示输入一次（SSH ControlMaster 复用连接）
+#   - 传输不依赖远端 rsync，改用 tar 流，兼容精简系统的板子
+#   - sync_venv=true（nvidia）时同步本机 .venv；false（3403）时远端自建 venv 并 pip 安装，
+#     若本机存在 wheels/ 目录则离线安装
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JUMP_USER="${JUMP_USER:-root}"
-JUMP_HOST="${JUMP_HOST:-192.168.1.10}"
-JUMP_PORT="${JUMP_PORT:-7722}"
-REMOTE_USER="${REMOTE_USER:-root}"
-REMOTE_HOST="${REMOTE_HOST:-10.168.1.63}"
-REMOTE_PORT="${REMOTE_PORT:-22}"
-REMOTE_DIR="${REMOTE_DIR:-/home/nvidia/zser/Lidar_config_web}"
-REMOTE_PASS="${REMOTE_PASS:-1}"
-SERVICE_NAME="${SERVICE_NAME:-lidar-config-web}"
-APP_PORT="${APP_PORT:-8787}"
+CONFIG="$ROOT/deploy.json"
+PLATFORM=""
 
-THREE_URL="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
-STAGING="$(mktemp -d /tmp/lidar_config_web_release.XXXXXX)"
-ASKPASS="$(mktemp /tmp/lcw_askpass.XXXXXX)"
-cleanup() { rm -rf "$STAGING" "$ASKPASS"; }
-trap cleanup EXIT
+usage() { sed -n '2,16p' "$0"; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --platform) PLATFORM="${2:?--platform 需要参数}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数: $1" >&2; usage; exit 1 ;;
+  esac
+done
 
-die() { echo "错误: $*" >&2; exit 1; }
+[[ -f "$CONFIG" ]] || { echo "错误: 缺少 $CONFIG" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "错误: 本机需要 python3" >&2; exit 1; }
 
-need_cmd() {
-  command -v "$1" >/dev/null 2>&1 || die "缺少命令: $1"
+json_get() {
+  python3 - "$CONFIG" "$PLATFORM" "$1" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+prof = cfg["platforms"][sys.argv[2]]
+cur = prof
+for key in sys.argv[3].split("."):
+    cur = cur[key]
+print(cur)
+PY
 }
 
-need_cmd rsync
-need_cmd ssh
-need_cmd python3
+[[ -n "$PLATFORM" ]] || PLATFORM="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1],encoding="utf-8")).get("platform","nvidia"))' "$CONFIG")"
 
-# 两跳均用密码认证：通过 SSH_ASKPASS 自动提供（需 OpenSSH >= 8.4）
-export SSHPASS="$REMOTE_PASS"
-cat > "$ASKPASS" <<'EOF'
-#!/bin/sh
-echo "$SSHPASS"
-EOF
-chmod 700 "$ASKPASS"
-export SSH_ASKPASS="$ASKPASS"
-export SSH_ASKPASS_REQUIRE=force
-export DISPLAY="${DISPLAY:-:0}"
-
-JUMP="${JUMP_USER}@${JUMP_HOST}:${JUMP_PORT}"
-SSH=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -p "${REMOTE_PORT}" -J "${JUMP}")
-RSYNC_SSH="ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -p ${REMOTE_PORT} -J ${JUMP}"
-
-remote() {
-  "${SSH[@]}" "${REMOTE_USER}@${REMOTE_HOST}" "$@"
-}
-
-# 本机 .venv 必须可用
-if [[ ! -x "$ROOT/.venv/bin/python" ]] || ! "$ROOT/.venv/bin/python" -c 'import fastapi,uvicorn' 2>/dev/null; then
-  die "本机 .venv 不可用（缺 fastapi/uvicorn）。请先在本机修复 .venv 后再发布。"
-fi
-if [[ ! -x "$ROOT/.venv/bin/uvicorn" ]]; then
-  die "本机缺少 .venv/bin/uvicorn"
-fi
-if [[ ! -f "$ROOT/frontend/static/OrbitControls.js" ]]; then
-  die "本机缺少 frontend/static/OrbitControls.js（可从 CUDA-PointPillars/web_show 复制）"
-fi
-if [[ ! -f "$ROOT/frontend/static/three.min.js" ]]; then
-  die "本机缺少 frontend/static/three.min.js"
-fi
-if [[ ! -x "$ROOT/tools/get_pcd/get_pcd" ]]; then
-  die "本机缺少 tools/get_pcd/get_pcd（可执行）"
-fi
-if [[ ! -d "$ROOT/tools/get_pcd/lib" ]] || [[ -z "$(ls -A "$ROOT/tools/get_pcd/lib" 2>/dev/null || true)" ]]; then
-  die "本机缺少 tools/get_pcd/lib（get_pcd 动态库）"
-fi
-
-echo "==> 1/4 组装离线生产包 -> $STAGING"
-rsync -a \
-  --exclude '.venv/' \
-  --exclude '__pycache__/' \
-  --exclude '*.pyc' \
-  --exclude '.git/' \
-  --exclude '.cursor/' \
-  --exclude 'data/frames/' \
-  --exclude 'data/backups/' \
-  --exclude 'shell.txt' \
-  --exclude '*.log' \
-  "$ROOT/" "$STAGING/"
-
-mkdir -p "$STAGING/frontend/static" "$STAGING/data/frames" "$STAGING/data/drafts" "$STAGING/data/backups"
-
-python3 - "$STAGING/frontend/index.html" <<'PY'
-from pathlib import Path
-import re
-import sys
-p = Path(sys.argv[1])
-html = p.read_text(encoding="utf-8")
-html = re.sub(
-    r'\s*<link rel="preconnect" href="https://fonts\.googleapis\.com"\s*/?>\s*',
-    "\n  ",
-    html,
-)
-html = re.sub(
-    r'\s*<link rel="preconnect" href="https://fonts\.gstatic\.com"[^>]*>\s*',
-    "\n  ",
-    html,
-)
-html = re.sub(
-    r'\s*<link href="https://fonts\.googleapis\.com/css2\?[^"]*"\s+rel="stylesheet"\s*/?>\s*',
-    "\n  ",
-    html,
-)
-html = html.replace(
-    "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
-    "/static/three.min.js",
-)
-p.write_text(html, encoding="utf-8")
-print("patched index.html for offline fonts/three.js")
+# 发布前把平台写入 deploy.json（后端据此读取下发目录）
+python3 - "$CONFIG" "$PLATFORM" <<'PY'
+import json, sys
+path, platform = sys.argv[1], sys.argv[2]
+cfg = json.load(open(path, encoding="utf-8"))
+if platform not in (cfg.get("platforms") or {}):
+    sys.exit(f"deploy.json 中没有平台: {platform}")
+cfg["platform"] = platform
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print(f"[deploy] deploy.json -> platform={platform}")
 PY
 
-THREE_DST="$STAGING/frontend/static/three.min.js"
-if [[ -f "$ROOT/frontend/static/three.min.js" ]]; then
-  cp -f "$ROOT/frontend/static/three.min.js" "$THREE_DST"
-elif command -v curl >/dev/null 2>&1; then
-  echo "    下载 three.min.js …"
-  curl -fsSL "$THREE_URL" -o "$THREE_DST" || die "下载 three.js 失败（可先放到 frontend/static/three.min.js 再发布）"
+REMOTE_DIR="$(json_get remote_dir)"
+CONFIG_DIR="$(json_get config_dir)"
+APP_PORT="$(json_get app_port)"
+SERVICE_NAME="$(json_get service_name)"
+SYNC_VENV="$(json_get sync_venv)"
+JUMP_HOST="$(json_get ssh.jump.host)"; JUMP_PORT="$(json_get ssh.jump.port)"; JUMP_USER="$(json_get ssh.jump.user)"
+T_HOST="$(json_get ssh.target.host)";   T_PORT="$(json_get ssh.target.port)";   T_USER="$(json_get ssh.target.user)"
+
+TARGET="${T_USER}@${T_HOST}"
+JUMP="${JUMP_USER}@${JUMP_HOST}:${JUMP_PORT}"
+
+echo "[deploy] 平台     : $PLATFORM"
+echo "[deploy] 发布目录 : $REMOTE_DIR"
+echo "[deploy] 配置下发 : ${CONFIG_DIR}/config-inno.json"
+echo "[deploy] 跳板机   : $JUMP"
+echo "[deploy] 目标机   : $TARGET:$T_PORT"
+
+STAGING="$(mktemp -d /tmp/lcw_release.XXXXXX)"
+SOCK="$(mktemp -u /tmp/lcw_ssh.XXXXXX)"
+cleanup() { rm -rf "$STAGING"; }
+trap cleanup EXIT
+
+echo "==> 1/5 组装发布包"
+if command -v rsync >/dev/null 2>&1; then
+  rsync -a \
+    --exclude '.venv/' --exclude '__pycache__/' --exclude '*.pyc' \
+    --exclude '.git/' --exclude 'data/frames/' --exclude 'data/backups/' \
+    --exclude '*.log' \
+    "$ROOT/" "$STAGING/"
 else
-  die "没有 three.min.js，且本机无 curl"
+  tar -C "$ROOT" \
+    --exclude=.venv --exclude=__pycache__ --exclude='*.pyc' \
+    --exclude=.git --exclude=data/frames --exclude=data/backups \
+    --exclude='*.log' -cf - . | tar -C "$STAGING" -xf -
 fi
+mkdir -p "$STAGING/data/frames" "$STAGING/data/drafts" "$STAGING/data/backups"
 
 cat > "$STAGING/scripts/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=Lidar Config Web (Inno)
+Description=Lidar Config Web
 After=network-online.target
 Wants=network-online.target
 
@@ -149,7 +107,8 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${REMOTE_DIR}
 Environment=PYTHONUNBUFFERED=1
-ExecStart=${REMOTE_DIR}/.venv/bin/uvicorn backend.app:app --host 0.0.0.0 --port ${APP_PORT} --workers 1
+Environment=PORT=${APP_PORT}
+ExecStart=/bin/bash ${REMOTE_DIR}/scripts/run_server.sh
 Restart=on-failure
 RestartSec=3
 
@@ -157,52 +116,87 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
-echo "==> 2/4 同步代码到 ${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_PORT} ${REMOTE_DIR}（经跳板 ${JUMP_HOST}:${JUMP_PORT}）"
-remote "mkdir -p '${REMOTE_DIR}' '/home/nvidia/zser'"
-rsync -az --delete \
-  --exclude '.venv/' \
-  --exclude 'data/frames/' \
-  --exclude 'data/backups/' \
-  --exclude 'deploy_password.bin' \
-  -e "$RSYNC_SSH" \
-  "$STAGING/" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR}/"
+echo "==> 2/5 建立 SSH 连接（跳板机、目标机各输入一次密码）"
+ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+    -o ControlMaster=yes -o ControlPath="$SOCK" -o ControlPersist=15m \
+    -fN -p "$T_PORT" -J "$JUMP" "$TARGET"
+trap 'ssh -o ControlPath="$SOCK" -O exit "$TARGET" >/dev/null 2>&1 || true; cleanup' EXIT
+RSSH=(ssh -o ControlPath="$SOCK" -o ConnectTimeout=20 -p "$T_PORT" "$TARGET")
 
-echo "==> 3/4 同步本机 .venv（不在远端建 venv）"
-rsync -az --delete \
-  -e "$RSYNC_SSH" \
-  "$ROOT/.venv/" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR}/.venv/"
+echo "==> 3/5 同步代码到 ${TARGET}:${REMOTE_DIR}"
+"${RSSH[@]}" "mkdir -p '$REMOTE_DIR' '$CONFIG_DIR'"
+tar -C "$STAGING" -czf - . | "${RSSH[@]}" "tar -xzf - -C '$REMOTE_DIR'"
 
-remote bash -s <<REMOTE_EOF
+echo "==> 4/5 准备 Python 运行环境"
+if [[ "$SYNC_VENV" == "True" || "$SYNC_VENV" == "true" ]]; then
+  [[ -x "$ROOT/.venv/bin/uvicorn" ]] || { echo "错误: 本机 .venv 不可用，无法同步" >&2; exit 1; }
+  tar -C "$ROOT" -czf - .venv | "${RSSH[@]}" "mkdir -p '$REMOTE_DIR/.venv' && tar -xzf - -C '$REMOTE_DIR/.venv' --strip-components=1"
+  "${RSSH[@]}" "cd '$REMOTE_DIR' && .venv/bin/python -c 'import fastapi,uvicorn;print(\"remote venv ok\")'"
+else
+  "${RSSH[@]}" "REMOTE_DIR='$REMOTE_DIR' bash -s" <<'RVENV'
 set -euo pipefail
-cd '${REMOTE_DIR}'
-.venv/bin/python -c 'import fastapi,uvicorn; print("remote venv ok", fastapi.__version__)'
+cd "$REMOTE_DIR"
+ok=0
+if [[ -x .venv/bin/python ]] && .venv/bin/python -c 'import fastapi,uvicorn' >/dev/null 2>&1; then
+  ok=1
+  echo "远端 .venv 已可用"
+elif command -v python3 >/dev/null 2>&1 && python3 -m venv .venv >/dev/null 2>&1; then
+  if [[ -d wheels ]]; then
+    echo "使用离线 wheels 安装（无需板子联网）"
+    .venv/bin/pip install --no-index --find-links wheels -r requirements.txt >/dev/null
+  else
+    .venv/bin/pip install -r requirements.txt >/dev/null
+  fi
+  .venv/bin/python -c 'import fastapi,uvicorn' >/dev/null 2>&1 && ok=1
+fi
+
+if [[ $ok -ne 1 ]]; then
+  echo "[warn] venv 不可用（板上缺 ensurepip 或安装失败），改用 vendor 方式"
+  rm -rf .venv vendor
+  if [[ ! -d wheels ]]; then
+    echo "错误: 既无法建 venv，也没有 wheels/ 目录可离线装载" >&2
+    exit 1
+  fi
+  mkdir -p vendor
+  for w in wheels/*.whl; do python3 -m zipfile -e "$w" vendor; done
+  PYTHONPATH=vendor python3 -c 'import fastapi,uvicorn,uvloop;print("vendor 依赖就绪")'
+fi
+RVENV
+fi
+
+echo "==> 5/5 初始化数据 + 注册服务"
+"${RSSH[@]}" "REMOTE_DIR='$REMOTE_DIR' CONFIG_DIR='$CONFIG_DIR' SERVICE='$SERVICE_NAME' PORT='$APP_PORT' HOSTIP='$T_HOST' bash -s" <<'RSTART'
+set -euo pipefail
+cd "$REMOTE_DIR"
+mkdir -p data/frames data/drafts data/backups "$CONFIG_DIR"
+
 if [[ ! -f deploy_password.bin ]]; then
-  .venv/bin/python scripts/init_password.py
-  echo "已初始化 deploy_password.bin（默认见 README）"
-else
-  echo "保留已有 deploy_password.bin"
+  if [[ -x .venv/bin/python ]]; then
+    .venv/bin/python scripts/init_password.py
+  else
+    PYTHONPATH=vendor python3 scripts/init_password.py
+  fi
+  echo "已生成 deploy_password.bin"
 fi
-mkdir -p data/frames data/drafts data/backups
-REMOTE_EOF
 
-echo "==> 4/4 systemd 开机自启"
-remote bash -s <<REMOTE_EOF
-set -euo pipefail
-UNIT='/etc/systemd/system/${SERVICE_NAME}.service'
-SRC='${REMOTE_DIR}/scripts/${SERVICE_NAME}.service'
-if [[ ! -f "\$UNIT" ]]; then
-  echo "未找到 \$UNIT，正在创建…"
-  cp "\$SRC" "\$UNIT"
-  systemctl daemon-reload
-  systemctl enable '${SERVICE_NAME}.service'
-else
-  echo "已存在 systemd 单元，更新文件并重载…"
-  cp "\$SRC" "\$UNIT"
-  systemctl daemon-reload
+if [[ ! -f "$CONFIG_DIR/config-inno.json" && -f config-inno.json ]]; then
+  cp config-inno.json "$CONFIG_DIR/config-inno.json"
+  echo "已下发初始配置 -> $CONFIG_DIR/config-inno.json"
 fi
-systemctl restart '${SERVICE_NAME}.service'
-systemctl --no-pager -l status '${SERVICE_NAME}.service' | head -n 20
-echo "访问: http://${REMOTE_HOST}:${APP_PORT}/"
-REMOTE_EOF
 
-echo "==> 发布完成（含本机 .venv，远端无需 python3-venv）"
+if command -v systemctl >/dev/null 2>&1; then
+  UNIT="/etc/systemd/system/${SERVICE}.service"
+  cp "scripts/${SERVICE}.service" "$UNIT"
+  systemctl daemon-reload
+  systemctl enable "${SERVICE}.service" >/dev/null 2>&1 || true
+  systemctl restart "${SERVICE}.service"
+  systemctl --no-pager -l status "${SERVICE}.service" | head -n 15 || true
+else
+  echo "远端无 systemd，改用 nohup 启动"
+  pkill -f 'uvicorn backend.app:app' >/dev/null 2>&1 || true
+  PORT="$PORT" nohup bash scripts/run_server.sh > data/web.log 2>&1 &
+fi
+echo "访问: http://${HOSTIP}:${PORT}/"
+RSTART
+
+echo "[deploy] 完成: $PLATFORM -> ${TARGET}:${REMOTE_DIR}"
