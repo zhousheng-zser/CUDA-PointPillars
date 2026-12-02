@@ -341,9 +341,10 @@ install(FILES
     OPTIONAL
 )
 
-# Install Inno SDK wrapper library (路径用变量区分 build_unix / build_3403)
+# Install Inno SDK wrapper library（3403 交叉编译时 apps/example/CMakeLists.txt 把产物
+# 直接输出到源码目录 apps/example，而不是 build_3403/apps/example）
 if(BUILD_3403)
-    set(INNO_SDK_WRAPPER_SO ${CMAKE_CURRENT_SOURCE_DIR}/Lidar/inno-lidar/build_3403/apps/example/libinno_sdk_wrapper.so)
+    set(INNO_SDK_WRAPPER_SO ${CMAKE_CURRENT_SOURCE_DIR}/Lidar/inno-lidar/apps/example/libinno_sdk_wrapper.so)
 else()
     set(INNO_SDK_WRAPPER_SO ${CMAKE_CURRENT_SOURCE_DIR}/Lidar/inno-lidar/build_unix/apps/example/libinno_sdk_wrapper.so)
 endif()
@@ -352,6 +353,23 @@ install(FILES
     DESTINATION lib
     OPTIONAL
 )
+
+# Install Inno SDK 运行库（wrapper / receiver-inno 依赖的 soname：*.so.3）
+set(INNO_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Lidar/inno-lidar/lib)
+install(FILES
+    ${INNO_LIB_DIR}/libinnolidarsdkclient.so.3.102.6
+    ${INNO_LIB_DIR}/libinnolidarsdkcommon.so.3.102.6
+    ${INNO_LIB_DIR}/libinnolidarutils.so.3.102.6
+    DESTINATION lib
+    OPTIONAL
+)
+install(CODE "
+  foreach(_lib innolidarsdkclient innolidarsdkcommon innolidarutils)
+    execute_process(COMMAND \"${CMAKE_COMMAND}\" -E create_symlink
+      lib\${_lib}.so.3.102.6
+      \"\${CMAKE_INSTALL_PREFIX}/lib/lib\${_lib}.so.3\")
+  endforeach()
+")
 
 # Install libhv
 install(FILES
